@@ -2,7 +2,6 @@
 // to the eye; the faster you move, the more it shakes. Grandma is a tag, never drawn.
 import { useEffect, useRef, useState } from 'react'
 import { MoreMenu } from './components/MoreMenu'
-import { Hint } from './components/Hint'
 import { applyMeta, t, type Key } from './i18n'
 import { type GameApi, startGame, today } from './game'
 import { isRed, isTaboo } from './model'
@@ -47,6 +46,27 @@ function GTag({ tag }: { tag: TagLine }) {
     <div className={`w-fit max-w-[min(366px,calc(100vw-24px))] text-balance rounded-md bg-[#FFF8EA] px-2.5 py-[6px] text-[14px] leading-snug text-[#3A2A1C] shadow-[0_6px_16px_rgba(0,0,0,.4)] transition-opacity duration-700 ${on ? 'opacity-100' : 'opacity-0'}`}>
       {tag.gma && <span className="font-semibold text-[#A3221B]">{t('thread_gma')}</span>}
       {tag.text}
+    </div>
+  )
+}
+
+/** the first-load hint, in the empty table left of the needle (scene x 12..214, y 352): a centred hint would cross the
+ *  needle's shaft, which runs the height of the screen. Same scale as the scene (game.ts layoutFor). */
+function SceneHint({ text, hidden }: { text: string; hidden: boolean }) {
+  const k = Math.min(innerHeight / 844, 1.6, innerWidth / 372)
+  const left = ((innerWidth / k - 390) / 2 + 12) * k
+  return (
+    <div
+      style={{ left, top: 352 * k, width: 202 * k }}
+      className={`pointer-events-none fixed z-10 transition-opacity duration-700 select-none ${hidden ? 'opacity-0' : 'animate-pulse opacity-100'}`}
+    >
+      <p className="text-[15px] leading-snug tracking-[0.06em] text-white/70 [word-break:auto-phrase]" style={{ textShadow: '0 1px 6px rgba(0,0,0,.6)' }}>
+        {text.split(' · ').map((part, i) => (
+          <span key={i} className="block">
+            {part}
+          </span>
+        ))}
+      </p>
     </div>
   )
 }
@@ -217,7 +237,7 @@ export default function App() {
           )}
         </div>
       )}
-      {(!SHOT || Q.has('hint')) && <Hint text={t('hint_thread')} hidden={touched} toy="thread" top={Math.round(innerHeight * 0.45)} />}
+      {(!SHOT || Q.has('hint')) && <SceneHint text={t('hint_thread')} hidden={touched} />}
       {card && <img src={card} alt="" className="fixed inset-0 z-30 m-auto max-h-full max-w-full bg-[#2E2018] object-contain" />}
       {UI && <MoreMenu current="thread" />}
     </>

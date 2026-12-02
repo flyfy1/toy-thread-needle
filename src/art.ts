@@ -257,10 +257,10 @@ export interface Look {
 
 export function threadLook(kind: ThreadKind, red: boolean): Look {
   if (kind === 'wool')
-    return { body: '#C4473A', edge: '#7E2720', lit: 'rgba(236,140,120,0.55)', hatch: 'rgba(70,16,12,0.42)', hairEvery: 6, hair: 'rgba(222,120,104,0.8)', halo: 'rgba(214,100,86,0.28)', sheen: null, tip: '#A53A2F' }
+    return { body: '#C4473A', edge: '#9A3328', lit: 'rgba(236,140,120,0.4)', hatch: 'rgba(90,24,18,0.22)', hairEvery: 2.6, hair: 'rgba(226,128,110,0.75)', halo: 'rgba(214,100,86,0.32)', sheen: null, tip: '#A53A2F' }
   if (kind === 'silk') return { body: '#D9B23C', edge: '#8C6A16', lit: 'rgba(255,240,180,0.6)', hatch: 'rgba(110,80,10,0.22)', hairEvery: 0, hair: '', halo: null, sheen: 'rgba(255,248,214,0.95)', tip: '#B8922A' }
   if (red) return { body: '#B5281C', edge: '#6E140C', lit: 'rgba(240,120,100,0.5)', hatch: 'rgba(60,10,6,0.4)', hairEvery: 12, hair: 'rgba(222,100,84,0.8)', halo: null, sheen: null, tip: '#8E1E14' }
-  return { body: '#F1ECE0', edge: '#A99E86', lit: 'rgba(255,255,250,0.85)', hatch: 'rgba(120,105,80,0.35)', hairEvery: 12, hair: 'rgba(240,233,216,0.7)', halo: null, sheen: null, tip: '#D2C8B2' }
+  return { body: '#F1ECE0', edge: '#A99E86', lit: 'rgba(255,255,250,0.85)', hatch: 'rgba(120,105,80,0.35)', hairEvery: 11, hair: 'rgba(242,236,222,0.85)', halo: null, sheen: null, tip: '#D2C8B2' }
 }
 
 export type Pt = { x: number; y: number }
@@ -311,8 +311,12 @@ export function drawThread(g: G, pts: Pt[], d: number, L: Look, frayed: boolean,
   g.lineCap = 'round'
   g.lineJoin = 'round'
   if (L.halo) {
+    // wool: a soft fuzzy halo, two widths
     g.strokeStyle = L.halo
-    g.lineWidth = d + 2.2
+    g.lineWidth = d + 3.4
+    offsetLine(g, pts, 0, 0, cut)
+    g.stroke()
+    g.lineWidth = d + 1.6
     offsetLine(g, pts, 0, 0, cut)
     g.stroke()
   }
@@ -384,9 +388,10 @@ export function drawThread(g: G, pts: Pt[], d: number, L: Look, frayed: boolean,
       const nx = -ty * side
       const ny = tx * side
       // a hair leaves the twist at a shallow angle and curls away: mostly along the thread, a little out
-      const len = 3 + R() * 3
-      const along = (R() < 0.5 ? -1 : 1) * (0.7 + R() * 0.4)
-      const out = 0.35 + R() * 0.35
+      const fuzz = !!L.halo
+      const len = fuzz ? 2 + R() * 3 : 3 + R() * 3
+      const along = (R() < 0.5 ? -1 : 1) * (fuzz ? 0.2 + R() * 0.6 : 0.7 + R() * 0.4)
+      const out = fuzz ? 0.6 + R() * 0.5 : 0.35 + R() * 0.35
       const curl = (R() - 0.5) * 0.8
       const x0 = pts[i].x + nx * (d / 2 - 0.8)
       const y0 = pts[i].y + ny * (d / 2 - 0.8)
@@ -548,17 +553,17 @@ export function bakeCushion(S: number): Spr {
         pts.forEach((p, i) => (i ? g.lineTo(p.x + dx, p.y + dy) : g.moveTo(p.x + dx, p.y + dy)))
         g.stroke()
       }
-      g.strokeStyle = 'rgba(30,2,6,0.22)'
-      g.lineWidth = 9
+      g.strokeStyle = 'rgba(30,2,6,0.12)'
+      g.lineWidth = 8
       line(0.8, 0)
-      g.strokeStyle = 'rgba(26,0,4,0.6)'
-      g.lineWidth = 1.6
+      g.strokeStyle = 'rgba(26,0,4,0.38)'
+      g.lineWidth = 1.1
       line(0, 0)
-      g.strokeStyle = 'rgba(206,104,104,0.22)'
+      g.strokeStyle = 'rgba(206,104,104,0.12)'
       g.lineWidth = 2.4
-      line(-2.6, -0.6)
+      line(-2.4, -0.6)
       // the stitches: tiny, sunk in the seam
-      g.strokeStyle = 'rgba(200,150,130,0.32)'
+      g.strokeStyle = 'rgba(200,150,130,0.16)'
       g.lineWidth = 0.6
       g.beginPath()
       for (let k = 3; k < pts.length - 1; k += 3) {
@@ -574,18 +579,30 @@ export function bakeCushion(S: number): Spr {
     }
     // the pile: short 1 px strokes all leaning one way (down and to the right), lighter where lit
     const R = rng(41)
-    for (let k = 0; k < 3200; k++) {
+    // crushed velvet: soft patches where the nap lies the other way and catches the lamp
+    for (let k = 0; k < 14; k++) {
+      const px = (R() - 0.5) * r * 1.6
+      const py = (R() - 0.6) * r * 1.5
+      const pr = 8 + R() * 16
+      const pg = g.createRadialGradient(px, py, 0, px, py, pr)
+      const lit2 = R() < 0.6
+      pg.addColorStop(0, lit2 ? 'rgba(220,110,112,0.16)' : 'rgba(30,0,6,0.18)')
+      pg.addColorStop(1, 'rgba(0,0,0,0)')
+      g.fillStyle = pg
+      g.fillRect(px - pr, py - pr, pr * 2, pr * 2)
+    }
+    for (let k = 0; k < 5200; k++) {
       const a = R() * Math.PI * 2
       const rr = Math.sqrt(R()) * r
       const x = Math.cos(a) * rr
       const y = Math.sin(a) * rr
       const light = Math.max(0, 1 - Math.hypot(x + r * 0.35, y + r * 0.5) / (r * 1.4))
       const up = R() < 0.5
-      g.strokeStyle = up ? `rgba(${200 + light * 40 | 0},${80 + light * 60 | 0},${86 + light * 50 | 0},${0.05 + light * 0.13})` : `rgba(28,0,6,${0.08 + (1 - light) * 0.08})`
-      g.lineWidth = 0.7
+      g.strokeStyle = up ? `rgba(${210 + light * 40 | 0},${90 + light * 60 | 0},${96 + light * 50 | 0},${0.08 + light * 0.2})` : `rgba(28,0,6,${0.12 + (1 - light) * 0.1})`
+      g.lineWidth = 0.6
       g.beginPath()
       g.moveTo(x, y)
-      g.lineTo(x + 0.7, y + 1.2)
+      g.lineTo(x + 0.8, y + 1.4)
       g.stroke()
     }
     // velvet's dark core and bright grazing edge: the lit side glows at the silhouette
