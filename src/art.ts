@@ -710,7 +710,8 @@ const shade = (hex: string) => {
 
 // ------------------------------------------------------------------------------------------------ the spool
 
-export const SPOOL = { x: 30, y: 300, w: 40, h: 58 } as const
+/** at the left edge: scene x 44 is screen x 29 on a phone, where the scene is zoomed 10 % (game.ts ZOOM) */
+export const SPOOL = { x: 44, y: 300, w: 40, h: 58 } as const
 /** where the thread leaves the spool */
 export const SPOOL_OUT = { x: SPOOL.x + SPOOL.w / 2 - 2, y: SPOOL.y + 4 } as const
 

@@ -13,15 +13,15 @@ export const LID_LEAN = { x: 30, y: 668, rx: 88, ry: 76, a: -0.14 } as const
 export const LID_ON = { x: 58, y: 754, rx: 95, ry: 37, a: 0 } as const
 export const BUTTON = { x: 110, y: 560, r: 9 } as const
 
-/** the table, in scene px from x0 to x1 (wider than 0..390 on a desktop) and down to y1 */
-export function drawTable(g: G, x0: number, x1: number, y1: number) {
+/** the table, in scene px from x0 to x1 (wider than 0..390 on a desktop) and from y0 (above 0 when zoomed) to y1 */
+export function drawTable(g: G, x0: number, x1: number, y1: number, y0 = 0) {
   const R = rng(23)
   g.fillStyle = WOOD
-  g.fillRect(x0 - 2, -2, x1 - x0 + 4, y1 + 4)
+  g.fillRect(x0 - 2, y0 - 2, x1 - x0 + 4, y1 - y0 + 4)
   // straight grain along the table, closer together toward the top (further away)
   for (let k = 0; k < 150; k++) {
     const u = R()
-    const y = Math.pow(u, 1.25) * (y1 + 40) - 20
+    const y = y0 + Math.pow(u, 1.25) * (y1 - y0 + 40) - 20
     const dark = R() < 0.6
     g.strokeStyle = dark ? `rgba(28,16,8,${0.1 + R() * 0.2})` : `rgba(140,100,66,${0.05 + R() * 0.08})`
     g.lineWidth = 0.6 + R() * (dark ? 2.2 : 1.2)
@@ -39,7 +39,7 @@ export function drawTable(g: G, x0: number, x1: number, y1: number) {
   // fine pores
   for (let k = 0; k < 900; k++) {
     const x = x0 + R() * (x1 - x0)
-    const y = R() * y1
+    const y = y0 + R() * (y1 - y0)
     g.fillStyle = `rgba(22,12,6,${0.12 + R() * 0.2})`
     g.fillRect(x, y, 2 + R() * 7, 0.6)
   }
@@ -53,7 +53,7 @@ export function drawTable(g: G, x0: number, x1: number, y1: number) {
   lamp.addColorStop(0.75, 'rgba(0,0,0,0.10)')
   lamp.addColorStop(1, 'rgba(0,0,0,0.38)')
   g.fillStyle = lamp
-  g.fillRect(x0 - 2, -2, x1 - x0 + 4, y1 + 4)
+  g.fillRect(x0 - 2, y0 - 2, x1 - x0 + 4, y1 - y0 + 4)
   // the far edge of the light pool on a desktop: darker beyond the scene's column
   if (x0 < -20 || x1 > 410) {
     for (const [a, b] of [[x0, -10], [400, x1]] as const) {
@@ -62,7 +62,7 @@ export function drawTable(g: G, x0: number, x1: number, y1: number) {
       side.addColorStop(0, 'rgba(0,0,0,0)')
       side.addColorStop(1, 'rgba(0,0,0,0.35)')
       g.fillStyle = side
-      g.fillRect(a, -2, b - a, y1 + 4)
+      g.fillRect(a, y0 - 2, b - a, y1 - y0 + 4)
     }
   }
 }

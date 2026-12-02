@@ -10,6 +10,7 @@ import {
   type Hit, amp, crossing, isDouble, isRed, isTaboo, isTap, passTest, phases, roundOf, spring, tremor,
 } from './model'
 import { CROWN_Y, CUSHION, NEEDLE_LEN, PINS, type Pt, SPOOL_OUT, type Spr, bakeCushion, bakeNeedle, bakeNeedleShadow, cushionTop, drawPin, drawSpool, drawThread, put, quadPts, slotPath, threadLook } from './art'
+import { sound } from './sound'
 import { BUTTON, LID_LEAN, LID_ON, TIN, drawButton, drawLid, drawTable, drawTin } from './scene'
 
 const Q = new URLSearchParams(location.search)
@@ -71,6 +72,8 @@ export interface GameHooks {
 }
 export interface GameApi {
   snapshot(): HTMLCanvasElement
+  /** the button Grandma wants sewn on, on the table from line 7 */
+  showButton(): void
   /** portal anchors, CSS px */
   tinAt(): readonly [number, number]
   cushionAt(): readonly [number, number]
@@ -82,18 +85,34 @@ interface Layout {
   H: number
   k: number
   dpr: number
+  /** scene px from the screen's left / top edge to the scene's x = 0 / y = 0 */
   ox: number
+  oy: number
   RW: number
   RH: number
 }
-function layoutFor(W: number, H: number): Layout {
+/** on a phone the scene is drawn 10 % larger about the cushion's foot (the lead's gate: the eye and the thread end
+ *  read bigger at 1x), so the cushion and the Share / More pills stay where they were */
+export const ZOOM = 1.1
+const ANCHOR = { x: 195, y: 742 }
+export function layoutFor(W: number, H: number): Layout {
   const dpr = Math.min(window.devicePixelRatio || 1, SHOT ? 8 : 2)
   // scaled by height (capped at 1.6) and centred; never so wide that the spool or the cushion leave a phone
-  const k = Math.min(H / 844, 1.6, W / 372)
-  const RW = W / k
-  const RH = H / k
-  const ox = (RW - 390) / 2 + (SHOT === 'og' ? RW * 0.18 : 0)
-  return { W, H, k, dpr, ox, RW, RH }
+  const k0 = Math.min(H / 844, 1.6, W / 372)
+  const ox0 = (W / k0 - 390) / 2 + (SHOT === 'og' ? (W / k0) * 0.18 : 0)
+  const z = W / k0 > 520 ? 1 : ZOOM
+  const k = k0 * z
+  // the anchor keeps its screen position
+  const ax = (ANCHOR.x + ox0) * k0
+  const ay = ANCHOR.y * k0
+  const ox = ax / k - ANCHOR.x
+  const oy = ay / k - ANCHOR.y
+  return { W, H, k, dpr, ox, oy, RW: W / k, RH: H / k }
+}
+/** a scene point on screen (CSS px), for the interface laid over the scene */
+export function sceneToScreen(x: number, y: number): [number, number] {
+  const L = layoutFor(innerWidth, innerHeight)
+  return [(x + L.ox) * L.k, (y + L.oy) * L.k]
 }
 
 type Mode = 'aim' | 'caught' | 'auto' | 'taboo'
@@ -130,6 +149,9 @@ export function startGame(host: HTMLElement, hooks: GameHooks, twistLabel = '捻
   let round = qint('round', 1, 3) ?? 1
   let needle = (qint('needle', 1, 5) ?? 1) - 1
   let shakier = false
+  let shookOnce = false
+  /** the round for GA and the lines: 1 to 3, and 4 for the shakier round 1 */
+  const gaRound = () => (shakier ? 4 : round)
   let frayed = false
   let mode: Mode = isTaboo(date) && SHOT !== 'eye' ? 'taboo' : 'aim'
   const P: Pt = { x: START.x, y: START.y }
@@ -213,12 +235,12 @@ export function startGame(host: HTMLElement, hooks: GameHooks, twistLabel = '捻
   }
   function setT(g: CanvasRenderingContext2D) {
     const s = L.dpr * L.k
-    g.setTransform(s, 0, 0, s, L.ox * s, 0)
+    g.setTransform(s, 0, 0, s, L.ox * s, L.oy * s)
   }
   function drawBase() {
     const g = base.g
     setT(g)
-    drawTable(g, -L.ox, L.RW - L.ox, L.RH)
+    drawTable(g, -L.ox, L.RW - L.ox, L.RH - L.oy, -L.oy)
     if (buttonShown) drawButton(g)
     drawTin(g, lidAt !== null ? 'none' : mode === 'taboo' ? 'on' : 'lean')
   }
@@ -359,7 +381,7 @@ export function startGame(host: HTMLElement, hooks: GameHooks, twistLabel = '捻
       g.save()
       if (riseU < 1) {
         g.beginPath()
-        g.rect(-L.ox, -10, L.RW, CROWN_Y + 4 + 10)
+        g.rect(-L.ox, -L.oy - 10, L.RW, CROWN_Y + 4 + 10 + L.oy)
         g.clip()
       }
       const drop = REDUCED ? 0 : (1 - ease(riseU)) * NEEDLE_LEN
@@ -447,7 +469,7 @@ export function startGame(host: HTMLElement, hooks: GameHooks, twistLabel = '捻
     const headTop = E.y - H / 2 - HEAD_PAD
     if (x + PILL_W / 2 > E.x - HEAD_W / 2 - 6 && y + PILL_H / 2 > headTop - 6) x = E.x - HEAD_W / 2 - 6 - PILL_W / 2
     x = clamp(x, -L.ox + PILL_W / 2 + 6, L.RW - L.ox - PILL_W / 2 - 6)
-    y = clamp(y, PILL_H / 2 + 60, 760)
+    y = clamp(y, PILL_H / 2 + 60 - L.oy, 760)
     pill = { x, y }
   }
 
@@ -494,7 +516,11 @@ export function startGame(host: HTMLElement, hooks: GameHooks, twistLabel = '捻
       drawBase()
       hooks.onOpened?.()
     }
-    for (const p of parked) if (p.at >= 0 && now - p.at > RISE_S * 1000) p.at = -1
+    for (const p of parked)
+      if (p.at >= 0 && now - p.at > RISE_S * 1000) {
+        p.at = -1
+        sound.thud()
+      }
     if (riseAt !== null && now - riseAt > RISE_S * 1000) {
       riseAt = null
       risenAt = now
@@ -519,6 +545,7 @@ export function startGame(host: HTMLElement, hooks: GameHooks, twistLabel = '捻
         if (p > pull) {
           while (ticks < Math.floor(p / TICK_PX)) {
             ticks++
+            sound.tick()
             hooks.onTick?.()
           }
           pull = p
@@ -588,8 +615,9 @@ export function startGame(host: HTMLElement, hooks: GameHooks, twistLabel = '捻
       pullX0 = P.x
       pill = null
       const quick = tries === 1 && now - risenAt < 2000
-      hooks.onPass?.({ round, needle: needle + 1, tries, ms: Math.round(now - risenAt), frayed, quick })
+      hooks.onPass?.({ round: gaRound(), needle: needle + 1, tries, ms: Math.round(now - risenAt), frayed, quick })
       snapNext = now + 200
+      sound.pass()
       return
     }
     if (hit === 'rim') {
@@ -602,10 +630,14 @@ export function startGame(host: HTMLElement, hooks: GameHooks, twistLabel = '捻
       lean = now
       frayed = true
       placePill()
-      hooks.onRim?.(round, needle + 1, rimsHere)
+      sound.rim()
+      hooks.onRim?.(gaRound(), needle + 1, rimsHere)
       return
     }
-    if (hit === 'shaft') hooks.onShaft?.()
+    if (hit === 'shaft') {
+      sound.shaft()
+      hooks.onShaft?.()
+    }
     else hooks.onOver?.(++overs)
   }
 
@@ -614,6 +646,7 @@ export function startGame(host: HTMLElement, hooks: GameHooks, twistLabel = '捻
     mode = 'auto'
     autoAt = now
     autoFrom = pull
+    sound.zip()
     hooks.onZip?.()
   }
 
@@ -630,7 +663,7 @@ export function startGame(host: HTMLElement, hooks: GameHooks, twistLabel = '捻
     nearMs = 0
     nervesDone = false
     if (needle >= 5) {
-      hooks.onRoundDone?.(round, Math.round(now - roundAt), rimsRound)
+      hooks.onRoundDone?.(gaRound(), Math.round(now - roundAt), rimsRound)
       rimsRound = 0
       roundAt = now
       // swept into the tin, and the next round
@@ -640,16 +673,20 @@ export function startGame(host: HTMLElement, hooks: GameHooks, twistLabel = '捻
         sweepAt = performance.now()
         wake()
       }, RISE_S * 1000 + 150)
+      // after round 3, round 1 again with every A times 1.15 (round 4), once; then on as normal
       if (round === 3) {
         round = 1
-        if (!shakier) shakier = true
-      } else if (round === 4) round = 1
-      else round++
+        shakier = !shookOnce
+        shookOnce = true
+      } else {
+        shakier = false
+        round++
+      }
       needle = 0
     }
     mode = 'aim'
     rise()
-    hooks.onNext?.(round, needle + 1)
+    hooks.onNext?.(gaRound(), needle + 1)
   }
   function rise() {
     mode = 'aim'
@@ -668,11 +705,11 @@ export function startGame(host: HTMLElement, hooks: GameHooks, twistLabel = '捻
   }
 
   // ---------------------------------------------------------------- input
-  const toScene = (e: PointerEvent) => [e.clientX / L.k - L.ox, e.clientY / L.k] as const
-  const toScreen = (x: number, y: number) => [(x + L.ox) * L.k, y * L.k] as const
+  const toScene = (e: PointerEvent) => [e.clientX / L.k - L.ox, e.clientY / L.k - L.oy] as const
+  const toScreen = (x: number, y: number) => [(x + L.ox) * L.k, (y + L.oy) * L.k] as const
   const clampP = () => {
     P.x = clamp(P.x, -L.ox + 4, L.RW - L.ox - 4)
-    P.y = clamp(P.y, 4, L.RH - 4)
+    P.y = clamp(P.y, -L.oy + 4, L.RH - L.oy - 4)
   }
   const moveTo = (x: number, y: number) => {
     const d = Math.hypot(x - P.x, y - P.y)
@@ -691,6 +728,7 @@ export function startGame(host: HTMLElement, hooks: GameHooks, twistLabel = '捻
       first = false
       hooks.onFirst?.()
     }
+    sound.unlock()
     hooks.onTouch?.()
     live.c.setPointerCapture?.(e.pointerId)
     held = true
@@ -764,6 +802,7 @@ export function startGame(host: HTMLElement, hooks: GameHooks, twistLabel = '捻
     if (what === 'lid') {
       lidAt = now
       drawBase()
+      sound.lid()
       hooks.onTap?.('lid')
       wake()
       return
@@ -787,6 +826,7 @@ export function startGame(host: HTMLElement, hooks: GameHooks, twistLabel = '捻
     if (twistAt !== null) return
     twistAt = now
     pill = null
+    sound.twist()
     hooks.onTwist?.(how)
     wake()
   }
@@ -880,7 +920,7 @@ export function startGame(host: HTMLElement, hooks: GameHooks, twistLabel = '捻
     c.width = c.height = Math.round(size * s)
     const g = c.getContext('2d')!
     const sx = (cx - size / 2 + L.ox) * s
-    const sy = (cy - size / 2) * s
+    const sy = (cy - size / 2 + L.oy) * s
     for (const l of [base, live]) g.drawImage(l.c, sx, sy, size * s, size * s, 0, 0, c.width, c.height)
     return c
   }
@@ -893,7 +933,12 @@ export function startGame(host: HTMLElement, hooks: GameHooks, twistLabel = '捻
 
   return {
     snapshot: () => lastSnap ?? crop(),
-    tinAt: () => toScreen(clamp(TIN.x + 40, 12 + 40, 240), TIN.y - TIN.ry - 6),
+    showButton() {
+      if (buttonShown) return
+      buttonShown = true
+      drawBase()
+    },
+    tinAt: () => toScreen(TIN.x + 40, TIN.y - TIN.ry - 6),
     cushionAt: () => toScreen(CUSHION.x - 30, CUSHION.y - CUSHION.r),
     dispose() {
       cancelAnimationFrame(raf)
